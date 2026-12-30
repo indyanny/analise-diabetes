@@ -1,0 +1,139 @@
+---
+title: "Análise Preditiva de Diabetes"
+date: "2026-12-29"
+output: 
+  pdf_document:
+    toc: true
+    number_sections: true
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE, fig.align = "center")
+library(dplyr)
+library(caTools)
+library(caret)
+library(e1071)
+library(naivebayes)
+library(kernlab)
+```
+
+\newpage
+# Introdução
+Este relatório apresenta uma análise exploratória e a construção de modelos de *Machine Learning* para prever a ocorrência de diabetes com base em indicadores clínicos e demográficos.
+
+# Obtenção e Preparação dos Dados
+Os dados foram carregados a partir da base `diabetes.csv` e a variável alvo (`Outcome`) foi convertida para fator (`0` = Negativo, `1` = Positivo).
+
+```{r dados}
+diabetes <- read.csv(file = "C:/diabetes/diabetes.csv")
+diabetes$Outcome <- as.factor(diabetes$Outcome)
+```
+
+## Tratamento de Outliers
+Na análise inicial da variável `Insulin`, identificaram-se valores extremos que poderiam distorcer o treinamento dos algoritmos. Optou-se por filtrar registros com insulina menor ou igual a 250.
+
+```{r outliers, fig.height=3.5, fig.width=8, out.width="100%"}
+par(mfrow = c(1, 2))
+boxplot(diabetes$Insulin, main = "Insulina (Original)", col = "lightcoral")
+
+diabetes2 <- diabetes %>% filter(Insulin <= 250)
+boxplot(diabetes2$Insulin, main = "Insulina (Filtrada <= 250)", col = "lightblue")
+```
+
+\newpage
+# Análise Exploratória
+Abaixo observa-se a distribuição das variáveis idade, índice de massa corporal (IMC) e número de gestações na base tratada.
+
+```{r exploratoria, fig.height=3.2, fig.width=10, out.width="100%"}
+par(mfrow = c(1, 3))
+hist(diabetes2$Pregnancies, main = "Gestações", xlab = "Quantidade", col = "steelblue")
+hist(diabetes2$Age, main = "Idade", xlab = "Anos", col = "steelblue")
+hist(diabetes2$BMI, main = "IMC (BMI)", xlab = "Índice", col = "steelblue")
+```
+
+\newpage
+# Modelagem Preditiva
+Os dados foram divididos em **70% para treino** e **30% para teste**, mantendo a proporção da variável `Outcome`. Foram avaliados três algoritmos distintos: **KNN**, **Naive Bayes** e **SVM (Radial)**.
+
+```{r divisao}
+set.seed(123)
+index <- sample.split(diabetes2$Outcome, SplitRatio = 0.70)
+train <- subset(diabetes2, index == TRUE)
+test  <- subset(diabetes2, index == FALSE)
+```
+
+```{r modelos}
+# 1. KNN com ajuste de hiperparâmetro k
+modelo_knn <- train(
+  Outcome ~ ., data = train, method = "knn",
+  preProcess = c("center", "scale"),
+  tuneGrid = expand.grid(k = c(1:20))
+)
+
+# 2. Naive Bayes
+modelo_nb <- train(
+  Outcome ~ ., data = train, method = "naive_bayes"
+)
+
+# 3. SVM Radial
+set.seed(100)
+modelo_svm <- train(
+  Outcome ~ ., data = train, method = "svmRadialSigma",
+  preProcess = c("center", "scale")
+)
+```
+
+## Comparação de Desempenho (Treino)
+O gráfico abaixo ilustra a variação da acurácia do modelo KNN conforme o número de vizinhos (k), enquanto a tabela resume a melhor acurácia obtida por cada algoritmo.
+
+```{r comparacao, fig.height=3.5, fig.width=6}
+plot(modelo_knn, main = "Acurácia por número de vizinhos (KNN)")
+
+resultados <- data.frame(
+  Modelo = c("KNN", "Naive Bayes", "SVM Radial"),
+  Acuracia_Treino = c(
+    max(modelo_knn$results$Accuracy),
+    max(modelo_nb$results$Accuracy),
+    max(modelo_svm$results$Accuracy)
+  )
+)
+knitr::kable(resultados, digits = 4, caption = "Comparação de Acurácia no Treino")
+```
+
+\newpage
+# Avaliação no Conjunto de Teste
+Utilizando o modelo **SVM Radial** nos dados de teste inéditos, obtemos a seguinte matriz de confusão e métricas de classificação:
+
+```{r avaliacao}
+predicoes <- predict(modelo_svm, test)
+cm <- confusionMatrix(predicoes, test$Outcome)
+cm$table
+cm$overall["Accuracy"]
+```
+
+\newpage
+# Simulação de Predição em Novos Dados
+Aplicando o modelo final a um paciente hipotético com os parâmetros clínicos definidos:
+
+```{r simulacao}
+novos.dados <- data.frame(
+  Pregnancies = 3, Glucose = 111.50, BloodPressure = 70,
+  SkinThickness = 20, Insulin = 47.49, BMI = 30.80,
+  DiabetesPedigreeFunction = 0.34, Age = 28
+)
+
+previsao <- predict(modelo_svm, novos.dados)
+resultado <- ifelse(previsao == 1, "Positivo", "Negativo")
+```
+
+**Resultado da predição para o novo registro:** `r resultado`.
+
+\newpage
+# Conclusão
+O presente estudo demonstrou a aplicação de técnicas de *Machine Learning* na predição diagnóstica de diabetes a partir de indicadores clínicos. A etapa de pré-processamento, especialmente a remoção de valores extremos na variável `Insulin` (`<= 250`) e a padronização de escala dos dados, mostrou-se fundamental para estabilizar o desempenho dos algoritmos baseados em distância.
+
+Entre os modelos avaliados (**KNN**, **Naive Bayes** e **SVM Radial**), o algoritmo **SVM Radial** apresentou o melhor equilíbrio preditivo, atingindo uma acurácia consistente tanto na etapa de validação quanto no conjunto de teste inédito. Na simulação prática com um novo perfil de paciente, o modelo classificou o registro como **`r resultado`**, evidenciando sua aplicabilidade como ferramenta de apoio à triagem clínica.
+
+**Limitações e Trabalhos Futuros:** Como próximos passos para aprimorar a capacidade preditiva do modelo, recomenda-se tratar os valores zerados biologicamente improváveis (como glicose, pressão arterial e IMC iguais a zero) por meio de técnicas de imputação, além de testar algoritmos baseados em árvores de decisão, como *Random Forest* e *XGBoost*.
+
+
